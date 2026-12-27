@@ -314,11 +314,13 @@ function syncStats(){
    $('filterNow').innerHTML=icon('filter')+'<span>'+labels.join(' · ')+'</span>';
  }
 }
-function numBtn(q,prop){
- const st=grade(q);
- return '<button class="num '+st+'" data-'+prop+'="'+q.n+'" aria-label="Câu '+q.n+', '+statuses[st]+'" title="Câu '+q.n+' · '+statuses[st]+'" aria-current="'+(pos()===q.n)+'">'+q.n+'</button>'
+function numBtn(q,prop,answered=false){
+ const active=pos()===q.n,st=active&&!answered?'':grade(q);
+ const label='Câu '+q.n+(st?' · '+statuses[st]:'');
+ return '<button class="num '+st+'" data-'+prop+'="'+q.n+'" aria-label="'+label+'" title="'+label+'" aria-current="'+active+'">'+q.n+'</button>'
 }
-function drawPassage(g,q){
+// Khi mở câu, không điền lại đáp án đã lưu vào các ô trong bài đọc.
+function drawPassage(g,q,answer=''){
  const list=g.qs,first=list[0].n,last=list[list.length-1].n;
  $('kindLabel').innerHTML=icon(g.kind==='order'?'pencil':'book')+types[g.kind]+'<small>· &nbsp;Câu '+first+(last!==first?'–'+last:'')+'</small>';
  $('rubric').textContent=g.instruction;$('pTitle').textContent=g.title;
@@ -332,14 +334,13 @@ function drawPassage(g,q){
    line=line.replace(/\((\d+)\)\s*_{3,}/g,(orig,num)=>{
      const item=list.find(v=>v.n===+num);
      if(!item)return '<span title="Ô thừa trong bản in">'+orig+'</span>';
-     const st=grade(item),active=q.n===item.n;
-     let inside='<span>('+num+')</span><span class="line"></span>',fill=false;
-     if(answerOf(item)){
-        fill=true;
+     const active=q.n===item.n,fill=active&&!!answer,st=fill?grade(item):'';
+     let inside='<span>('+num+')</span><span class="line"></span>';
+     if(fill){
         const word=g.kind==='words'?item.opts[letters.indexOf(item.key)]:item.key;
         inside='<span>('+num+')</span>&nbsp;'+word;
      }
-     return '<button data-sibling="'+num+'" class="gap '+st+(active?' active':'')+(fill?' filled':'')+'" aria-current="'+active+'" aria-label="Ô '+num+', '+statuses[st]+(fill?', đáp án đúng '+item.key:'')+'" title="Câu '+num+(st==='new'?'':' · Đáp án '+item.key)+'"'+(matches({...item,g})||active?'':' disabled')+'>'+inside+'</button>';
+     return '<button data-sibling="'+num+'" class="gap '+st+(active?' active':'')+(fill?' filled':'')+'" aria-current="'+active+'" aria-label="Ô '+num+', '+(fill?statuses[st]+', đáp án đúng '+item.key:'chỗ trống')+'" title="Câu '+num+(fill?' · Đáp án '+item.key:'')+'"'+(matches({...item,g})||active?'':' disabled')+'>'+inside+'</button>';
    });
    return '<p>'+line+'</p>'
  }).join('');
@@ -347,13 +348,14 @@ function drawPassage(g,q){
  if(g.kind==='read')$('passage').querySelectorAll('.para').forEach(p=>p.innerHTML=p.innerHTML.replace(/\[(I|II|III|IV)\]/g,'<b>[$1]</b>'));
  $('note').hidden=!g.note;$('note').textContent=g.note||'';
  const near=list.map(item=>pool()[item.n-1]).filter(item=>matches(item)||item.n===q.n);
- $('siblings').hidden=near.length===1;$('siblings').innerHTML='<span>Câu trong bài</span>'+near.map(it=>numBtn(it,'sibling')).join('');
+ $('siblings').hidden=near.length===1;$('siblings').innerHTML='<span>Câu trong bài</span>'+near.map(it=>numBtn(it,'sibling',!!answer)).join('');
 }
-function drawQuestion(q){
- const g=q.g,a=answerOf(q),st=grade(q);
+function drawQuestion(q,a=''){
+ const g=q.g,st=a?grade(q):'';
  $('question').dataset.n=q.n;$('question').dataset.exam=exam();
  $('qTitle').innerHTML='Câu '+q.n+' <small>/ '+pool().length+'</small>';
- $('currentState').className=st;$('currentState').innerHTML='<i class="dot"></i>'+statuses[st];
+ $('currentState').hidden=!a;
+ $('currentState').className=st;$('currentState').innerHTML=a?'<i class="dot"></i>'+statuses[st]:'';
  $('retry').hidden=!a;
  $('prompt').lang=q.q?'en':'vi';
  $('prompt').innerHTML=q.q||({words:'Chọn từ hoặc cụm từ phù hợp với chỗ trống <b>('+q.n+')</b>.',sentence:'Chọn phương án phù hợp với chỗ trống <b>('+q.n+')</b>.',order:'Chọn trình tự hợp lý nhất cho các câu trong bài.'})[g.kind];
@@ -458,7 +460,7 @@ function answer(v){
  const focus=document.activeElement?.matches?.('.option');
  const posBefore=$('question').getBoundingClientRect().top;
  state.answers[exam()][pos()-1]=v;
- drawPassage(q.g,q);drawQuestion(q);syncStats();persist();
+ drawPassage(q.g,q,v);drawQuestion(q,v);syncStats();persist();
  const shift=$('question').getBoundingClientRect().top-posBefore;
  if(compact()&&posBefore<innerHeight&&Math.abs(shift)>2)window.scrollBy(0,shift);
  if(focus&&v)$('options').querySelector('[data-answer="'+v+'"]').focus({preventScroll:true});
@@ -573,6 +575,7 @@ document.addEventListener('keydown',ev=>{
  if(/^[ABCD]$/.test(k)){ev.preventDefault();answer(k)}
  if(k==='ARROWLEFT'||k==='ARROWRIGHT'){ev.preventDefault();step(k==='ARROWLEFT'?-1:1)}
 });
+addEventListener('pageshow',e=>{if(e.persisted)render()});
 addEventListener('scroll',syncJump,{passive:true});addEventListener('resize',syncJump);
 render();persist();
 })();

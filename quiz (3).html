@@ -33,7 +33,8 @@ $('storage').textContent=cookie?'Tiến độ lưu bằng cookie trong 365 ngày
 function save(clear=false){let v=encodeURIComponent(JSON.stringify(answers));try{if(cookie){document.cookie=key+'='+v+'; Max-Age='+(clear?0:31536000)+'; SameSite=Lax';if(!clear&&read()!=v)throw Error()}else if(local){if(clear)localStorage.removeItem(key);else localStorage.setItem(key,v)}}catch{$('storage').textContent='Không lưu được tiến độ. Hãy kiểm tra cài đặt trình duyệt.'}}
 const state=i=>answers[i]===undefined?0:answers[i]===Q[i][5]?1:2,cl=['','good','bad'],labels=['Chưa làm','Đúng','Sai']
 function go(i){cur=i;draw();if(innerWidth<=780)C.scrollIntoView({block:'start'})}
-function draw(){
+// Kết quả đã lưu dùng để lọc và thống kê. Chỉ hiện lời giải sau khi vừa chấm.
+function draw(showResult=false){
 let pool=Q.map((_,i)=>i).filter(i=>T.value==='all'||(T.value==='orig'?i<95:Q[i][0]==T.value)),ok=pool.filter(i=>state(i)==1).length,bad=pool.filter(i=>state(i)==2).length
 $('stats').textContent='Đã làm '+(ok+bad)+'/'+pool.length+'　·　Đúng '+ok+'　·　Sai '+bad+'　·　Còn '+(pool.length-ok-bad)
 $('fill').style.width=(ok+bad)*100/pool.length+'%'
@@ -41,21 +42,22 @@ list=pool.filter(i=>F.value==='all'||(F.value==='done'?state(i)>0:state(i)==F.va
 M.innerHTML='';$('count').textContent=list.length+' mục'
 let last=-1
 for(let i of list){let [t,n]=Q[i];if(last!=t){let h=document.createElement('strong');h.textContent=types[t];M.append(h);last=t}
-let b=document.createElement('button');b.textContent=n;b.className=cl[state(i)]+(i===cur?' active':'');b.title=types[t]+' · '+n+' · '+labels[state(i)];b.onclick=()=>go(i);M.append(b)}
+const hide=i===cur&&!showResult
+let b=document.createElement('button');b.textContent=n;b.className=(hide?'':cl[state(i)])+(i===cur?' active':'');b.title=types[t]+' · '+n+(hide?'':' · '+labels[state(i)]);b.onclick=()=>go(i);M.append(b)}
 let act=M.querySelector('.active');if(act)M.scrollTop+=act.getBoundingClientRect().top-M.getBoundingClientRect().top-M.clientHeight/2
 if(cur==null){C.innerHTML='<h2>Không có câu nào phù hợp.</h2><button id=clear>Hiện tất cả trạng thái</button>';$('clear').onclick=()=>{F.value='all';refresh()};return}
-let [t,n,q,img,o,a,sub]=Q[cur],s=state(cur),v=answers[cur],id=list.indexOf(cur),outside=id<0
-C.innerHTML='<div class=row><span class=tag>'+types[t]+' · Câu '+n+'</span><span id=state class="'+cl[s]+'">'+labels[s]+'</span></div><h2>'+q+'</h2>'+(images[img]?'<img alt="Hình minh họa câu '+n+'" src="'+images[img]+'">':'')+(sub?'<p><b>'+n.slice(-1)+')</b> '+sub+'</p>':'')+'<div id=choices></div><div role=status id=result></div><footer><button id=prev>← Trước</button><button class=primary id=next>Tiếp theo →</button></footer>'
+let [t,n,q,img,o,a,sub]=Q[cur],s=showResult?state(cur):0,v=showResult?answers[cur]:undefined,id=list.indexOf(cur),outside=id<0
+C.innerHTML='<div class=row><span class=tag>'+types[t]+' · Câu '+n+'</span>'+(s?'<span id=state class="'+cl[s]+'">'+labels[s]+'</span>':'')+'</div><h2>'+q+'</h2>'+(images[img]?'<img alt="Hình minh họa câu '+n+'" src="'+images[img]+'">':'')+(sub?'<p><b>'+n.slice(-1)+')</b> '+sub+'</p>':'')+'<div id=choices></div><div role=status id=result></div><footer><button id=prev>← Trước</button><button class=primary id=next>Tiếp theo →</button></footer>'
 if(C.querySelector('img'))C.querySelector('img').onclick=e=>e.target.classList.toggle('zoom')
 function mark(x){
- answers[cur]=x;save();draw()
+ answers[cur]=x;save();draw(true)
  const result=$('result')
  if(result.getBoundingClientRect().top>innerHeight-150){
    result.scrollIntoView({block:'nearest'})
  }
 }
 if(t<2)o.forEach((x,j)=>{let b=document.createElement('button');b.className='opt '+(s&&j===a?'good':v===j?'bad':'');b.innerHTML='<b>'+(t?'':'ABCD'[j])+'</b><span>'+x+'</span>'+(v===j?(j===a?'<b>✓</b>':'<b>✗</b>'):'');b.setAttribute('aria-pressed',String(v===j));b.onclick=()=>mark(j);$('choices').append(b)})
-else{$('choices').innerHTML='<form><input aria-label="Đáp án" inputmode=decimal maxlength=14 required placeholder="Nhập số"><b>'+o+'</b><button class=primary>Chấm</button></form>';let f=C.querySelector('form'),u=f.querySelector('input');u.value=v===undefined?'':String(v).replace('.',',');f.onsubmit=e=>{e.preventDefault();let z=u.value.trim().replace(',','.');if(!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(z)){u.setCustomValidity('Nhập một số, không kèm đơn vị.');u.reportValidity();return}mark(Number(z))};u.oninput=()=>u.setCustomValidity('')}
+else{$('choices').innerHTML='<form autocomplete="off"><input aria-label="Đáp án" inputmode=decimal maxlength=14 required placeholder="Nhập số"><b>'+o+'</b><button class=primary>Chấm</button></form>';let f=C.querySelector('form'),u=f.querySelector('input');u.value=v===undefined?'':String(v).replace('.',',');f.onsubmit=e=>{e.preventDefault();let z=u.value.trim().replace(',','.');if(!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(z)){u.setCustomValidity('Nhập một số, không kèm đơn vị.');u.reportValidity();return}mark(Number(z))};u.oninput=()=>u.setCustomValidity('')}
 if(s){
  const key = ['I.','II.','III.'][t] + n
  const solution=solutions[key]
@@ -76,5 +78,6 @@ if(!list.length){$('next').disabled=false;$('next').textContent='Xem tất cả'
 }
 function refresh(){cur=null;draw();cur=list[0];draw()}
 T.onchange=F.onchange=refresh;$('reset').onclick=()=>{if(confirm('Xóa kết quả của toàn bộ đề và 5 câu luyện thêm?')){answers={};save(true);T.value='orig';F.value='all';refresh()}}
+window.addEventListener('pageshow',e=>{if(e.persisted)draw()})
 draw()
 </script></html>

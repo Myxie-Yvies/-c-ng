@@ -554,6 +554,8 @@ function unpack(str){
 }
 const savedCookie=unpack(cookie()), savedLocal=unpack(local());
 let state=(!savedCookie||savedLocal&&savedLocal.time>savedCookie.time?savedLocal:savedCookie)||newState();
+// Chỉ hiện các đáp án vừa chọn trong lần mở câu này.
+let attempt=null;
 let storeMode='';
 function showStore(mode,fresh=false){
  storeMode=mode;
@@ -582,13 +584,13 @@ function save(){
  showStore('');
 }
 function resetAll(){
- dropCookie();dropLocal();state=newState();
+ dropCookie();dropLocal();state=newState();attempt=null;
  $('type').value=$('status').value='all';
  $('confirm').close();checkStorage();paint(true);window.scrollTo(0,0);
  $('announce').textContent='Đã xóa toàn bộ tiến độ của đề Hóa học.';
 }
-function progress(i){
- const a=state.answers[i],q=Q[i];
+function progress(i,a=state.answers[i]){
+ const q=Q[i];
  if(a==null||q.t==='tf'&&a.includes('-'))return 'todo';
  const ok=q.t==='mc'?q.ans.includes(a):q.t==='tf'?q.ans===a:Number(a.replace(',','.'))===Number(q.ans.replace(',','.'));
  return ok?'good':'bad';
@@ -618,9 +620,9 @@ function drawMap(ids,bringIntoView){
  const list=$('list'), old=list.scrollTop;
  const groups={mc:'',tf:'',num:''};
  for(const i of ids){
-  const q=Q[i],s=progress(i),a=state.answers[i],tf=q.t==='tf'?tfCounts(a,q)[0]:0;
+  const q=Q[i],a=i===state.i?attempt:state.answers[i],s=progress(i,a),tf=q.t==='tf'?tfCounts(a,q)[0]:0;
   const partial=tf&&tf<4?'<span aria-hidden="true" class="miniBar" style="width:'+tf*19+'%"></span>':'';
-  let title='Câu '+q.n+' • '+statusNames[s]+(partial?' ('+tf+'/4 ý)':'');
+  let title='Câu '+q.n+(i===state.i&&!a?'':' • '+statusNames[s])+(partial?' ('+tf+'/4 ý)':'');
   groups[q.t]+='<button type="button" class="num '+s+(q.n.length>2?' long':'')+'" data-i="'+i+'" aria-label="'+title+'" title="'+title+'"'+(i===state.i?' aria-current="true"':'')+'>'+q.n+partial+'</button>';
  }
  const active=state.kind!=='all'||state.filter!=='all';
@@ -661,11 +663,11 @@ function tfView(q,a){
   }).join('');
   return '<section class="statement" id="part'+j+'"><div class="tfLine"><p id="st'+j+'"><b>'+letters[j]+')</b> '+esc(item)+'</p><div class="pick" role="group" aria-labelledby="st'+j+'">'+pair+'</div></div>'+(graded?result(q,good,j):'')+'</section>';
  }).join('');
- return '<div class="tfHead"><span>Đã chọn '+done+'/4 ý</span><span class="tfscore '+progress(state.i)+'">'+(done?right+'/'+done+' ý đúng':'Chọn từng ý')+'</span></div>'+rows+(done?ref(q):'');
+ return '<div class="tfHead"><span>Đã chọn '+done+'/4 ý</span><span class="tfscore '+progress(state.i,a)+'">'+(done?right+'/'+done+' ý đúng':'Chọn từng ý')+'</span></div>'+rows+(done?ref(q):'');
 }
 function numView(q,a){
  return (q.note?'<div class="tip">'+icon('info')+'<span>'+esc(q.note)+'</span></div>':'')+
- '<form id="form" autocomplete="off" novalidate><label for="entry">Câu trả lời của em</label><div class="numrow"><div class="answerbox '+progress(state.i)+'"><input type="text" inputmode="decimal" id="entry" placeholder="Nhập kết quả" spellcheck="false" aria-describedby="unit hint error" maxlength="42" value="'+esc(a||'')+'"><span class="unit" id="unit">'+esc(q.u)+'</span></div><button class="primary" type="submit">Kiểm tra</button></div><p class="hint" id="hint">Có thể dùng dấu phẩy hoặc dấu chấm thập phân.</p><p id="error" role="alert" hidden></p></form>'+(a!==null?result(q,progress(state.i)==='good'):'');
+ '<form id="form" autocomplete="off" novalidate><label for="entry">Câu trả lời của em</label><div class="numrow"><div class="answerbox '+progress(state.i,a)+'"><input type="text" inputmode="decimal" id="entry" placeholder="Nhập kết quả" spellcheck="false" aria-describedby="unit hint error" maxlength="42" value="'+esc(a||'')+'"><span class="unit" id="unit">'+esc(q.u)+'</span></div><button class="primary" type="submit">Kiểm tra</button></div><p class="hint" id="hint">Có thể dùng dấu phẩy hoặc dấu chấm thập phân.</p><p id="error" role="alert" hidden></p></form>'+(a!==null?result(q,progress(state.i,a)==='good'):'');
 }
 function readNumber(raw,q){
  const src=raw.trim().toLowerCase().normalize('NFC').replace(/−/g,'-');
@@ -682,7 +684,7 @@ function readNumber(raw,q){
  return {v:v.replace('.',',')};
 }
 function paint(scrollMap=false){
- const ids=selectIDs(),i=state.i,q=Q[i],a=state.answers[i],index=ids.indexOf(i);
+ const ids=selectIDs(),i=state.i,q=Q[i],a=attempt,index=ids.indexOf(i);
  updateMeter();drawMap(ids,scrollMap);
  $('now').hidden=!q;$('steps').hidden=!q;
  if(!q){
@@ -693,7 +695,7 @@ function paint(scrollMap=false){
  const label='Câu '+q.n;
  $('now').innerHTML='<div class="qtitle"><h2 id="questionLabel">'+label+'</h2><span class="type">'+kinds[q.t]+'</span></div><button type="button" id="again" '+(a===null?'disabled':'')+' aria-label="Làm lại câu này">'+icon('reset')+'Làm lại</button>';
  const body=(q.t==='mc'?mcView:q.t==='tf'?tfView:numView)(q,a);
- $('card').innerHTML='<p class="stem'+(q.q.length>98?' long':'')+'">'+esc(q.q)+'</p>'+body+(index<0?'<p class="outside">Câu này đã ra khỏi bộ lọc. <button type="button" id="unfilter">Xóa bộ lọc</button></p>':'');
+ $('card').innerHTML='<p class="stem'+(q.q.length>98?' long':'')+'">'+esc(q.q)+'</p>'+body+(index<0&&a?'<p class="outside">Câu này đã ra khỏi bộ lọc. <button type="button" id="unfilter">Xóa bộ lọc</button></p>':'');
  $('prev').disabled=!ids.some(k=>k<i);
  $('next').disabled=!ids.some(k=>k>i)&&ids.length<=1&&(index===0||ids.length===0);
  $('next').textContent=ids.some(k=>k>i)||!ids.length?'Câu tiếp':'Về đầu';
@@ -701,6 +703,7 @@ function paint(scrollMap=false){
 }
 function jump(i,focus=false){
  if(i!==-1&&!Q[i])return;
+ attempt=null;
  state.i=i;if(i>=0)state.last=i;
  save();paint(true);
  const b=$('quiz').getBoundingClientRect();
@@ -714,9 +717,17 @@ function step(dir){
  if(dir===1&&target===undefined)target=ids[0];
  if(target!==undefined&&target!==i)jump(target);
 }
+function setPart(answer,slot,value){
+ const parts=(answer||'----').split('');
+ parts[slot]=value;
+ return parts.join('');
+}
 function grade(value,slot,focusSelector){
- const i=state.i,q=Q[i]; if(!q||!valid(q,value))return;
- state.answers[i]=value;
+ const i=state.i,q=Q[i]; if(!q)return;
+ const saved=slot==null?value:setPart(state.answers[i],slot,value);
+ if(!valid(q,saved))return;
+ attempt=slot==null?value:setPart(attempt,slot,value);
+ state.answers[i]=saved;
  save();paint(false);
  if(focusSelector){
   const button=document.querySelector(focusSelector);
@@ -763,9 +774,8 @@ $('card').onclick=e=>{
  if(b.id==='unfilter'){filter(true);return}
  if(b.dataset.opt){choose(b.dataset.opt,e.detail===0);return}
  if(b.dataset.tf){
-  const j=Number(b.dataset.idx),v=(state.answers[state.i]||'----').split('');
-  v[j]=b.dataset.tf;
-  grade(v.join(''),j,e.detail===0?'[data-idx="'+j+'"][data-tf="'+b.dataset.tf+'"]':'');
+  const j=Number(b.dataset.idx);
+  grade(b.dataset.tf,j,e.detail===0?'[data-idx="'+j+'"][data-tf="'+b.dataset.tf+'"]':'');
  }
 };
 $('card').addEventListener('input',e=>{
@@ -811,6 +821,9 @@ document.addEventListener('keydown',e=>{
 });
 $('type').value=state.kind;$('status').value=state.filter;
 if(state.i===-1&&selectIDs().length)state.i=selectIDs()[0];
+window.addEventListener('pageshow',e=>{
+ if(e.persisted){attempt=null;$('announce').textContent='';paint(true)}
+});
 checkStorage();paint(true);document.fonts.ready.then(centerMap);
 })();
 </script>

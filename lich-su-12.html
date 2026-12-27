@@ -370,6 +370,8 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const icon=(id,cls='')=>'<svg class="ico '+cls+'" aria-hidden="true"><use href="#i-'+id+'"/></svg>';
 const emptyState=()=>({id:1,answers:{},pins:[],kind:'all',status:'all',only:false});
 let state=emptyState(),storageMode='',photos;
+// Tiến độ lưu theo câu. Chỉ hiện các ý đã chọn kể từ khi mở câu.
+let attempt='';
 const media=window.matchMedia('(max-width:920px)');
 const validKinds=['all','mc','tf','short'], validStatus=['all','new','done','good','bad'];
 function cookieValue(){
@@ -422,13 +424,13 @@ function restore(){
 }
 function reset(){
  asCookie('',0);try{localStorage.removeItem(KEY)}catch{}
- state=emptyState();
+ state=emptyState();attempt='';
  $('confirm').close();
  storageLabel(false);render();announce('Đã xóa tiến độ và đánh dấu.');window.scrollTo(0,0);
 }
 const current=()=>Q[state.id-1], response=q=>state.answers[q.id]||'';
-const doneCount=q=>response(q).replaceAll('-','').length;
-const grade=q=>doneCount(q)<q.key.length?'new':response(q)===q.key?'good':'bad';
+const doneCount=(q,r=response(q))=>r.replaceAll('-','').length;
+const grade=(q,r=response(q))=>doneCount(q,r)<q.key.length?'new':r===q.key?'good':'bad';
 const pinned=q=>state.pins.includes(q.id);
 function filtered(){return state.kind!=='all'||state.status!=='all'||state.only}
 function matching(){
@@ -476,18 +478,18 @@ function updateSide(list){
  $('activeFilters').firstElementChild.textContent=desc+' ('+list.length+')';
  $('listOpen').innerHTML=icon('grid')+(filtered()?'Đang lọc ('+list.length+')':'Danh sách câu');
  $('grid').innerHTML=list.map(q=>{
-  const g=grade(q), n=doneCount(q), ticks=n&&g==='new';
+  const active=q.id===state.id,r=active?attempt:response(q);
+  const g=grade(q,r), n=doneCount(q,r), ticks=n&&g==='new';
   const long=ticks?'Đã trả lời '+n+' trên 4 ý':({good:'Đúng',bad:'Sai',new:'Chưa làm'})[g];
-  const label='Câu '+q.id+' · '+long+(pinned(q)?' · Đã đánh dấu':'');
+  const label='Câu '+q.id+(active&&!r?'':' · '+long)+(pinned(q)?' · Đã đánh dấu':'');
   return '<button class="jump '+g+(pinned(q)?' pinned':'')+'" data-q="'+q.id+'" aria-current="'+(q.id===state.id)+'" aria-label="'+label+'" title="'+label+'">'+q.id+
-  (ticks?'<span class="ticks" aria-hidden="true">'+Array.from(response(q)).map((v,i)=>'<i class="'+(v==='-'?'':v===q.key[i]?'right':'miss')+'"></i>').join('')+'</span>':'')+'</button>';
+  (ticks?'<span class="ticks" aria-hidden="true">'+Array.from(r).map((v,i)=>'<i class="'+(v==='-'?'':v===q.key[i]?'right':'miss')+'"></i>').join('')+'</span>':'')+'</button>';
  }).join('');
 }
 function verdict(ok,correct,why){
  return '<div class="feedback"><strong class="pair '+(ok?'good-ink':'bad-ink')+'">'+icon(ok?'save':'alert')+(ok?'Chính xác':'Chưa đúng')+' · Đáp án '+correct+'</strong><p>'+esc(why)+'</p></div>';
 }
-function mcMarkup(q){
- const r=response(q);
+function mcMarkup(q,r){
  return (q.quote?'<blockquote class="quote">'+esc(q.quote)+'</blockquote>':'')+
  '<h2 class="prompt" id="prompt">'+esc(q.title)+'</h2><div class="answers" role="group" aria-labelledby="prompt">'+
  q.opts.map((o,i)=>{
@@ -495,13 +497,12 @@ function mcMarkup(q){
   return '<button class="answer'+(yes?' good':wrong?' bad':'')+'" data-answer="'+v+'" aria-pressed="'+sel+'"><span class="letter">'+v+'</span><span>'+esc(o)+'</span>'+(yes?icon('ok'):wrong?icon('close'):'')+'</button>';
  }).join('')+'</div>'+(r?verdict(r===q.key,q.key,q.why):'');
 }
-function tfMarkup(q){
- const r=response(q)||'----',complete=doneCount(q)===4;
+function tfMarkup(q,r){
  const note=!q.quote?'Bản quét thiếu phần thân tư liệu.':q.context?'Ảnh gốc bị cắt phần đầu tư liệu.':q.id===66||q.id===72?'Dòng đầu trong ảnh bị khuất một phần, đã đối chiếu lại.':'';
  const quote='<div class="quote">'+(q.quote?'<blockquote>'+esc(q.quote)+'</blockquote>':'')+(q.src?'<cite>'+esc(q.src)+'</cite>':'')+
  (note?'<p class="hint">'+note+'</p>':'')+(q.context?'<details class="extra"'+(!q.quote?' open':'')+'><summary>Bối cảnh bổ sung</summary><p>'+esc(q.context)+'</p></details>':'')+'</div>';
  return '<h2 class="prompt" id="prompt">'+esc(q.title)+'</h2>'+quote+
- '<div class="caption"><span>Chọn Đúng hoặc Sai cho từng ý.</span><b>'+doneCount(q)+' / 4 ý</b></div>'+
+ '<div class="caption"><span>Chọn Đúng hoặc Sai cho từng ý.</span><b>'+doneCount(q,r)+' / 4 ý</b></div>'+
  q.opts.map((o,i)=>{
   const a=r[i],key=q.key[i],isDone=a!=='-',letter='abcd'[i];
   return '<section class="statement" id="item'+i+'"><div class="line" id="s'+i+'"><b class="abc">'+letter+'.</b><span>'+esc(o)+'</span></div>'+
@@ -517,22 +518,22 @@ function navMarkup(list){
  (next||wrap?'<button id="next" class="primary" data-go="'+(next||wrap)+'">Câu tiếp'+icon('next')+'</button>':!ids.length?'<button id="next" class="primary" data-clear>Bỏ lọc</button>':'<button id="next" class="primary" data-result>Kết quả'+icon('stat')+'</button>')+'</nav>';
 }
 function render(hold=false){
- const q=current(),list=matching(), stage=$('stage'), any=doneCount(q)>0;
+ const q=current(),list=matching(), stage=$('stage');
  if(!list.length&&!hold){
   stage.innerHTML='<div class="blank">'+icon('grid')+'<h2>'+emptyText()+'</h2><p>Chọn lại loại câu hỏi hoặc trạng thái.</p><button class="outline" data-clear>Bỏ bộ lọc</button></div>';
  }else{
   const pin=pinned(q);
   stage.innerHTML='<div class="row"><div class="meta"><span class="tag">Câu '+q.id+'</span><span class="kind">'+(q.kind==='mc'?'Trắc nghiệm':'Đúng/Sai')+'</span></div>'+
   '<button id="pin" class="action'+(pin?' on':'')+'" aria-pressed="'+pin+'" title="'+(pin?'Bỏ đánh dấu':'Đánh dấu câu này')+'" aria-label="'+(pin?'Bỏ đánh dấu':'Đánh dấu câu này')+'">'+icon('mark','mark')+'<span class="txt">'+(pin?'Đã đánh dấu':'Đánh dấu')+'</span></button></div>'+
-  '<div class="'+q.kind+'">'+(q.kind==='mc'?mcMarkup(q):tfMarkup(q))+'</div>'+
-  (any?'<div class="below"><button id="retry" class="action">'+icon('redo')+'Làm lại câu này</button>'+(grade(q)!=='new'?'<button id="original" class="action">'+icon('photo')+'Xem ảnh gốc</button>':'')+'</div>':'')+navMarkup(list);
+  '<div class="'+q.kind+'">'+(q.kind==='mc'?mcMarkup(q,attempt):tfMarkup(q,attempt||'----'))+'</div>'+
+  (attempt?'<div class="below"><button id="retry" class="action">'+icon('redo')+'Làm lại câu này</button>'+(grade(q,attempt)!=='new'?'<button id="original" class="action">'+icon('photo')+'Xem ảnh gốc</button>':'')+'</div>':'')+navMarkup(list);
  }
  updateSide(list);
 }
 function go(id,focus=true){
  if(!Q[id-1])return;
  if($('sheet').open)$('sheet').close();
- state.id=id;write();render(true);
+ attempt='';state.id=id;write();render(true);
  if(focus){
   const stage=$('stage');stage.focus({preventScroll:true});
   if(stage.getBoundingClientRect().top<0||media.matches) stage.scrollIntoView({block:'start'});
@@ -540,6 +541,7 @@ function go(id,focus=true){
  }
 }
 function changeFilter(reset=false){
+ attempt='';
  if(reset){state.kind='all';state.status='all';state.only=false}
  const list=matching();
  if(list.length&&!list.some(q=>q.id===state.id))state.id=list[0].id;
@@ -547,10 +549,17 @@ function changeFilter(reset=false){
  if(!$('sheet').open&&$('stage').getBoundingClientRect().top<0)$('stage').scrollIntoView({block:'start'});
 }
 function answer(btn){
- const q=current(),p=Number(btn.dataset.part||0),v=btn.dataset.answer,tf=q.kind==='tf',r=response(q)||(tf?'----':'-');
+ const q=current(),p=Number(btn.dataset.part||0),v=btn.dataset.answer,tf=q.kind==='tf';
+ const update=answer=>{
+  if(!tf)return v;
+  const parts=(answer||'----').split('');
+  parts[p]=v;
+  return parts.join('');
+ };
  const extra=document.querySelector('.extra')?.open, hadFocus=btn.matches(':focus-visible');
  const top=btn.getBoundingClientRect().top;
- state.answers[q.id]=r.slice(0,p)+v+r.slice(p+1);
+ attempt=update(attempt);
+ state.answers[q.id]=update(response(q));
  write();render(true);
  if(tf&&document.querySelector('.extra'))document.querySelector('.extra').open=!!extra;
  const next=document.querySelector((tf?'[data-part="'+p+'"]':'')+'[data-answer="'+v+'"]');
@@ -566,7 +575,7 @@ function answer(btn){
  announce((tf?'Ý '+'abcd'[p]+'. ':'')+target.querySelector('strong').textContent+'. '+target.querySelector('p').textContent);
 }
 function viewScan(){
- const q=current();if(grade(q)==='new')return;
+ const q=current();if(grade(q,attempt)==='new')return;
  if(!photos)photos=JSON.parse($('photos').textContent);
  $('scanTitle').textContent='Câu '+q.id+' · Trang '+q.p+' của bản quét';
  $('scanNote').innerHTML='Ảnh hiển thị kết quả lần làm trong đề gốc.'+(q.kind==='tf'?' Nút màu cam là lựa chọn trong ảnh. Dấu tích cho biết lựa chọn đúng, dấu chéo cho biết lựa chọn sai.':'')+(q.ref?'<br><a target="_blank" rel="noopener noreferrer" href="'+esc(q.ref[1])+'">'+esc(q.ref[0])+'</a>':'');
@@ -607,7 +616,7 @@ document.addEventListener('click',e=>{
    $('pin').focus({preventScroll:true});announce(already?'Đã bỏ đánh dấu':'Đã đánh dấu câu '+q.id);break;
   }
   case 'retry':
-   delete state.answers[state.id];write();render(true);$('stage').focus({preventScroll:true});
+   attempt='';delete state.answers[state.id];write();render(true);$('stage').focus({preventScroll:true});
    if($('stage').getBoundingClientRect().top<0)$('stage').scrollIntoView({block:'start'});
    announce('Đã xóa lựa chọn ở câu '+state.id);break;
   case 'original':viewScan();break;
@@ -639,6 +648,9 @@ document.addEventListener('keydown',e=>{
  if(btn&&!btn.disabled){e.preventDefault();btn.click()}
 });
 if(media.addEventListener)media.addEventListener('change',adapt);else media.addListener(adapt);
+window.addEventListener('pageshow',e=>{
+ if(e.persisted){attempt='';announce('');$('scan').close();render()}
+});
 restore();adapt();
 if(matching().length&&!matching().some(q=>q.id===state.id))state.id=matching()[0].id;
 render();
